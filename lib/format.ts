@@ -71,6 +71,13 @@ export const FULFILLMENT_STEPS: OrderStatus[] = [
   "delivered",
 ];
 
+/** Admin-driven fulfillment for orders outside Greater Accra (no rider). */
+export const OUTSIDE_ACCRA_FULFILLMENT_STEPS: OrderStatus[] = [
+  "processing",
+  "in_transit",
+  "delivered",
+];
+
 const STATUS_LABELS: Partial<Record<OrderStatus, string>> = {
   ready_for_pickup: "Ready for pickup",
   picked_up: "Picked up",

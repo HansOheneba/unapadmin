@@ -9,6 +9,7 @@ import {
   CircleDashed,
   Package,
   RotateCcw,
+  Truck,
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -18,6 +19,7 @@ import { isRiderAssignable } from "@/lib/api/riders";
 import { needsPaymentCollection } from "@/lib/api/orders";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -32,8 +34,16 @@ import {
   canAssignRider,
   fulfillmentStepIndex,
   isAccraInhouse,
+  outsideAccraNextAction,
+  outsideAccraStepIndex,
 } from "@/lib/delivery";
-import { FULFILLMENT_STEPS, fmtDateTime, formatMoney, statusLabel } from "@/lib/format";
+import {
+  FULFILLMENT_STEPS,
+  OUTSIDE_ACCRA_FULFILLMENT_STEPS,
+  fmtDateTime,
+  formatMoney,
+  statusLabel,
+} from "@/lib/format";
 import type { Order, Rider } from "@/types";
 import { Spinner } from "@/components/ui/spinner";
 
@@ -168,10 +178,29 @@ export function OrderFulfillmentFlow({
         {isTerminal ? (
           <TerminalState order={order} />
         ) : !inhouse ? (
-          <p className="text-sm text-zinc-600">
-            This order ships outside Greater Accra. Extended delivery
-            workflows are coming soon.
-          </p>
+          <OutsideAccraFulfillment
+            order={order}
+            canEdit={canEdit}
+            updating={updateStatus.isPending}
+            onUpdateStatus={async (status, extras) => {
+              try {
+                await updateStatus.mutateAsync({
+                  id: order.id,
+                  status,
+                  ...extras,
+                });
+                toast.success(
+                  status === "delivered"
+                    ? "Order marked as delivered."
+                    : "Order marked as shipped.",
+                );
+              } catch (e) {
+                toast.error(
+                  e instanceof Error ? e.message : "Failed to update order.",
+                );
+              }
+            }}
+          />
         ) : (
           <>
             {order.status === "returned" ? (
@@ -230,6 +259,148 @@ export function OrderFulfillmentFlow({
         )}
       </CardContent>
     </Card>
+  );
+}
+
+function OutsideAccraFulfillment({
+  order,
+  canEdit,
+  updating,
+  onUpdateStatus,
+}: {
+  order: Order;
+  canEdit: boolean;
+  updating: boolean;
+  onUpdateStatus: (
+    status: "in_transit" | "delivered",
+    extras: { note: string; carrier?: string },
+  ) => Promise<void>;
+}) {
+  const next = outsideAccraNextAction(order);
+  const [carrier, setCarrier] = React.useState(order.carrier ?? "");
+  const [prevOrderId, setPrevOrderId] = React.useState(order.id);
+  if (order.id !== prevOrderId) {
+    setPrevOrderId(order.id);
+    setCarrier(order.carrier ?? "");
+  }
+
+  const isDelivered = order.status === "delivered";
+  const currentIndex = outsideAccraStepIndex(order.status);
+
+  return (
+    <div className="space-y-6">
+      <div className="max-lg:-mx-1 max-lg:overflow-x-auto max-lg:px-1">
+        <div className="flex items-center justify-between gap-2 max-lg:min-w-[18rem]">
+          {OUTSIDE_ACCRA_FULFILLMENT_STEPS.map((step, i) => {
+            const done = isDelivered ? true : i <= currentIndex;
+            const current = !isDelivered && i === currentIndex;
+            const label =
+              step === "in_transit" ? "Shipped" : statusLabel(step);
+            return (
+              <div key={step} className="contents">
+                <div className="flex min-w-0 flex-1 flex-col items-center">
+                  <div
+                    className={`flex h-8 w-8 items-center justify-center rounded-full border-2 ${
+                      done
+                        ? "border-zinc-900 bg-zinc-900 text-white"
+                        : "border-zinc-300 bg-white text-zinc-400"
+                    } ${current ? "ring-4 ring-zinc-200" : ""}`}
+                  >
+                    {done ? (
+                      <Check className="h-4 w-4" />
+                    ) : (
+                      <CircleDashed className="h-4 w-4" />
+                    )}
+                  </div>
+                  <div
+                    className={`mt-2 text-center text-[11px] font-medium ${
+                      done ? "text-zinc-900" : "text-zinc-400"
+                    }`}
+                  >
+                    {label}
+                  </div>
+                </div>
+                {i < OUTSIDE_ACCRA_FULFILLMENT_STEPS.length - 1 && (
+                  <div
+                    className={`h-px min-w-2 flex-1 ${
+                      i < currentIndex || isDelivered
+                        ? "bg-zinc-900"
+                        : "bg-zinc-200"
+                    }`}
+                  />
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {order.carrier && (
+        <p className="text-xs text-zinc-500 flex items-center gap-1.5">
+          <Truck className="h-3.5 w-3.5" />
+          Carrier: {order.carrier}
+        </p>
+      )}
+
+      {next && canEdit && (
+        <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 space-y-4">
+          <ActionRow
+            icon={
+              next.nextStatus === "delivered" ? (
+                <Check className="h-4 w-4" />
+              ) : (
+                <Truck className="h-4 w-4" />
+              )
+            }
+            title={
+              next.nextStatus === "delivered"
+                ? "Delivery confirmed?"
+                : "Ready to ship?"
+            }
+            description={next.description}
+          >
+            <Button
+              onClick={() =>
+                onUpdateStatus(next.nextStatus, {
+                  note: next.note,
+                  ...(next.nextStatus === "in_transit" && carrier.trim()
+                    ? { carrier: carrier.trim() }
+                    : {}),
+                })
+              }
+              loading={updating}
+              className="shrink-0"
+            >
+              {next.nextStatus === "delivered" ? (
+                <Check className="h-4 w-4" />
+              ) : (
+                <Truck className="h-4 w-4" />
+              )}
+              {next.label}
+            </Button>
+          </ActionRow>
+
+          {next.nextStatus === "in_transit" && (
+            <div className="space-y-2 max-w-sm pt-4 border-t border-zinc-200">
+              <Label htmlFor="outside-accra-carrier">Carrier (optional)</Label>
+              <Input
+                id="outside-accra-carrier"
+                value={carrier}
+                onChange={(e) => setCarrier(e.target.value)}
+                placeholder="e.g. Ghana Post, Speedaf"
+                disabled={updating}
+              />
+            </div>
+          )}
+        </div>
+      )}
+
+      {isDelivered && (
+        <p className="text-sm text-zinc-600">
+          This outside-Accra order is complete.
+        </p>
+      )}
+    </div>
   );
 }
 

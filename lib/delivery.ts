@@ -5,9 +5,12 @@ import type {
   Order,
   OrderStatus,
 } from "@/types";
-import { FULFILLMENT_STEPS } from "@/lib/format";
+import {
+  FULFILLMENT_STEPS,
+  OUTSIDE_ACCRA_FULFILLMENT_STEPS,
+} from "@/lib/format";
 
-/** Accra in-house riders. Outside Greater Accra is handled later. */
+/** Accra in-house riders vs partner / admin-managed outside Accra. */
 export function inferDeliveryType(
   order: Pick<Order, "shippingAddress">,
 ): DeliveryType {
@@ -71,6 +74,59 @@ export function fulfillmentStepIndex(status: OrderStatus): number {
   if (status === "returned") return FULFILLMENT_STEPS.indexOf("in_transit");
   const idx = FULFILLMENT_STEPS.indexOf(status);
   return idx >= 0 ? idx : -1;
+}
+
+export function outsideAccraStepIndex(status: OrderStatus): number {
+  if (status === "delivered") {
+    return OUTSIDE_ACCRA_FULFILLMENT_STEPS.indexOf("delivered");
+  }
+  if (status === "in_transit") {
+    return OUTSIDE_ACCRA_FULFILLMENT_STEPS.indexOf("in_transit");
+  }
+  // processing and any pre-ship warehouse statuses map to the first step
+  if (
+    status === "processing" ||
+    status === "ready_for_pickup" ||
+    status === "picked_up"
+  ) {
+    return OUTSIDE_ACCRA_FULFILLMENT_STEPS.indexOf("processing");
+  }
+  return -1;
+}
+
+export type OutsideAccraNextAction = {
+  nextStatus: "in_transit" | "delivered";
+  label: string;
+  description: string;
+  note: string;
+};
+
+/** Next admin action for outside-Accra orders (no rider). */
+export function outsideAccraNextAction(
+  order: Order,
+): OutsideAccraNextAction | null {
+  if (
+    order.status === "processing" ||
+    order.status === "ready_for_pickup" ||
+    order.status === "picked_up"
+  ) {
+    return {
+      nextStatus: "in_transit",
+      label: "Mark as shipped",
+      description:
+        "Handed to a carrier for delivery outside Greater Accra. No rider assignment needed.",
+      note: "Shipped outside Accra",
+    };
+  }
+  if (order.status === "in_transit") {
+    return {
+      nextStatus: "delivered",
+      label: "Mark as delivered",
+      description: "Confirm the customer has received this order.",
+      note: "Delivered outside Accra",
+    };
+  }
+  return null;
 }
 
 export function canAssignRider(order: Order): boolean {
