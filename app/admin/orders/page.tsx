@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Download, Search, X } from "lucide-react";
+import { Download, Search, SlidersHorizontal, X } from "lucide-react";
 import { useOrders } from "@/lib/hooks/useOrders";
 import { useRiders } from "@/lib/hooks/useRiders";
 import { isAccraInhouse } from "@/lib/delivery";
@@ -19,7 +19,12 @@ import {
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { TableBodySkeleton } from "@/components/shared/page-skeletons";
+import { cn } from "@/lib/utils";
+import {
+  OrderCardListSkeleton,
+  TableBodySkeleton,
+} from "@/components/shared/page-skeletons";
+import { OrderListCard } from "@/components/orders/order-list-card";
 import {
   Select,
   SelectContent,
@@ -102,6 +107,7 @@ export default function OrdersPage() {
   };
 
   const [exporting, setExporting] = React.useState(false);
+  const [moreFilters, setMoreFilters] = React.useState(false);
 
   const exportCsv = async () => {
     setExporting(true);
@@ -126,13 +132,23 @@ export default function OrdersPage() {
     !!to ||
     !!q;
 
+  const extraFilterCount = [
+    payment !== "all",
+    country !== "all",
+    rider !== "all",
+    !!from,
+    !!to,
+  ].filter(Boolean).length;
+
   return (
     <div className="space-y-6">
       <div className="flex items-end justify-between gap-4 max-lg:flex-col max-lg:items-stretch">
         <div>
           <h1 className="text-2xl font-semibold text-zinc-900">Orders</h1>
           <p className="mt-1 text-sm text-zinc-500">
-            {total} order{total === 1 ? "" : "s"}
+            {page < totalPages && total <= page * PAGE_SIZE
+              ? `${total}+ orders`
+              : `${total} order${total === 1 ? "" : "s"}`}
           </p>
         </div>
         <Button variant="outline" onClick={exportCsv} loading={exporting}>
@@ -144,17 +160,17 @@ export default function OrdersPage() {
       <Card className="overflow-hidden">
         <CardContent className="p-3">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="relative w-full shrink-0 sm:w-52 md:w-60">
+            <div className="relative w-full shrink-0 lg:w-52 xl:w-60">
               <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
               <Input
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
-                placeholder="Search..."
-                className="h-9 pl-8 text-sm"
+                placeholder="Search order, customer, phone..."
+                className="h-9 pl-8 text-sm max-lg:h-11"
               />
             </div>
             <Select value={status} onValueChange={(v) => setStatus(v as never)}>
-              <SelectTrigger className="h-9 w-[9.5rem] text-sm max-lg:w-full">
+              <SelectTrigger className="h-9 w-[9.5rem] text-sm max-lg:h-11 max-lg:flex-1">
                 <SelectValue placeholder="Status" />
               </SelectTrigger>
               <SelectContent>
@@ -166,64 +182,109 @@ export default function OrdersPage() {
                 ))}
               </SelectContent>
             </Select>
-            <Select value={payment} onValueChange={(v) => setPayment(v as never)}>
-              <SelectTrigger className="h-9 w-[8.5rem] text-sm max-lg:w-full">
-                <SelectValue placeholder="Payment" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All payments</SelectItem>
-                {PAYMENT_STATUSES.map((p) => (
-                  <SelectItem key={p} value={p}>
-                    {statusLabel(p)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Select value={rider} onValueChange={setRider}>
-              <SelectTrigger className="h-9 w-[10rem] text-sm max-lg:w-full">
-                <SelectValue placeholder="Rider" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All riders</SelectItem>
-                <SelectItem value="unassigned">Unassigned</SelectItem>
-                {riders.map((r) => (
-                  <SelectItem key={r.id} value={r.id}>
-                    {r.firstName} {r.lastName}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Select value={country} onValueChange={(v) => setCountry(v as never)}>
-              <SelectTrigger className="h-9 w-[7.5rem] text-sm max-lg:w-full">
-                <SelectValue placeholder="Country" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All</SelectItem>
-                <SelectItem value="Ghana">🇬🇭 Ghana</SelectItem>
-                <SelectItem value="Nigeria">🇳🇬 Nigeria</SelectItem>
-              </SelectContent>
-            </Select>
-            <Input
-              type="date"
-              value={from}
-              onChange={(e) => setFrom(e.target.value)}
-              className="h-9 w-[8.75rem] text-sm max-lg:w-full"
-              aria-label="From date"
-            />
-            <span className="text-xs text-zinc-400 max-lg:hidden">–</span>
-            <Input
-              type="date"
-              value={to}
-              onChange={(e) => setTo(e.target.value)}
-              className="h-9 w-[8.75rem] text-sm max-lg:w-full"
-              aria-label="To date"
-            />
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setMoreFilters((v) => !v)}
+              className={cn(
+                "h-9 lg:hidden",
+                "max-lg:h-11",
+                extraFilterCount > 0 && "border-zinc-900",
+              )}
+              aria-expanded={moreFilters}
+            >
+              <SlidersHorizontal className="h-4 w-4" />
+              Filters
+              {extraFilterCount > 0 ? (
+                <span className="rounded-full bg-zinc-900 px-1.5 text-[10px] font-semibold text-white">
+                  {extraFilterCount}
+                </span>
+              ) : null}
+            </Button>
+            <div
+              className={cn(
+                "contents",
+                moreFilters
+                  ? "max-lg:flex max-lg:w-full max-lg:flex-col max-lg:gap-2"
+                  : "max-lg:hidden",
+              )}
+            >
+              <Select
+                value={payment}
+                onValueChange={(v) => setPayment(v as never)}
+              >
+                <SelectTrigger className="h-9 w-[8.5rem] text-sm max-lg:h-11 max-lg:w-full">
+                  <SelectValue placeholder="Payment" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All payments</SelectItem>
+                  {PAYMENT_STATUSES.map((p) => (
+                    <SelectItem key={p} value={p}>
+                      {statusLabel(p)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Select value={rider} onValueChange={setRider}>
+                <SelectTrigger className="h-9 w-[10rem] text-sm max-lg:h-11 max-lg:w-full">
+                  <SelectValue placeholder="Rider" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All riders</SelectItem>
+                  <SelectItem value="unassigned">Unassigned</SelectItem>
+                  {riders.map((r) => (
+                    <SelectItem key={r.id} value={r.id}>
+                      {r.firstName} {r.lastName}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Select
+                value={country}
+                onValueChange={(v) => setCountry(v as never)}
+              >
+                <SelectTrigger className="h-9 w-[7.5rem] text-sm max-lg:h-11 max-lg:w-full">
+                  <SelectValue placeholder="Country" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All</SelectItem>
+                  <SelectItem value="Ghana">🇬🇭 Ghana</SelectItem>
+                  <SelectItem value="Nigeria">🇳🇬 Nigeria</SelectItem>
+                </SelectContent>
+              </Select>
+              <div className="grid grid-cols-2 gap-2 max-lg:w-full lg:contents">
+                <div>
+                  <span className="mb-1 block text-xs text-zinc-500 lg:hidden">
+                    From
+                  </span>
+                  <Input
+                    type="date"
+                    value={from}
+                    onChange={(e) => setFrom(e.target.value)}
+                    className="h-9 w-[8.75rem] text-sm max-lg:h-11 max-lg:w-full"
+                    aria-label="From date"
+                  />
+                </div>
+                <div>
+                  <span className="mb-1 block text-xs text-zinc-500 lg:hidden">
+                    To
+                  </span>
+                  <Input
+                    type="date"
+                    value={to}
+                    onChange={(e) => setTo(e.target.value)}
+                    className="h-9 w-[8.75rem] text-sm max-lg:h-11 max-lg:w-full"
+                    aria-label="To date"
+                  />
+                </div>
+              </div>
+            </div>
             {hasFilters && (
               <Button
                 variant="ghost"
                 size="sm"
                 onClick={clearFilters}
-                className="h-9 px-2 text-xs text-zinc-500"
+                className="h-9 px-2 text-xs text-zinc-500 max-lg:h-11 max-lg:w-full"
               >
                 <X className="h-3.5 w-3.5" />
                 Clear
@@ -233,7 +294,38 @@ export default function OrdersPage() {
         </CardContent>
       </Card>
 
-      <Card>
+      <Card className="lg:hidden">
+        <CardContent className="p-0">
+          {isLoading ? (
+            <OrderCardListSkeleton />
+          ) : orders.length === 0 ? (
+            <p className="px-4 py-12 text-center text-sm text-zinc-500">
+              No orders match the current filters.
+            </p>
+          ) : (
+            <ul className="divide-y divide-zinc-100">
+              {orders.map((o) => (
+                <li key={o.id}>
+                  <OrderListCard
+                    order={o}
+                    riderName={
+                      o.riderId ? riderMap.get(o.riderId) : undefined
+                    }
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+          <ListPagination
+            page={page}
+            totalPages={totalPages}
+            total={total}
+            onPageChange={setPage}
+          />
+        </CardContent>
+      </Card>
+
+      <Card className="hidden lg:block">
         <CardContent className="p-0">
           <Table>
             <TableHeader>

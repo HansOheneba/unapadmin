@@ -166,7 +166,7 @@ export function OrderFulfillmentFlow({
               <Button
                 onClick={handleConfirmPayment}
                 loading={updatePayment.isPending}
-                className="shrink-0"
+                className="w-full shrink-0 sm:w-auto"
               >
                 <Banknote className="h-4 w-4" />
                 Mark payment collected
@@ -230,7 +230,7 @@ export function OrderFulfillmentFlow({
                   {events.map((e) => (
                     <li
                       key={e.id}
-                      className="flex items-start justify-between gap-3 px-3 py-2.5 text-sm"
+                      className="flex items-start justify-between gap-3 px-3 py-2.5 text-sm max-lg:flex-col max-lg:gap-1"
                     >
                       <div>
                         <div className="font-medium text-zinc-900">
@@ -289,8 +289,15 @@ function OutsideAccraFulfillment({
 
   return (
     <div className="space-y-6">
-      <div className="max-lg:-mx-1 max-lg:overflow-x-auto max-lg:px-1">
-        <div className="flex items-center justify-between gap-2 max-lg:min-w-[18rem]">
+      <CompactProgress
+        labels={OUTSIDE_ACCRA_FULFILLMENT_STEPS.map((step) =>
+          step === "in_transit" ? "Shipped" : statusLabel(step),
+        )}
+        currentIndex={currentIndex}
+        isComplete={isDelivered}
+      />
+      <div className="hidden lg:block">
+        <div className="flex items-center justify-between gap-2">
           {OUTSIDE_ACCRA_FULFILLMENT_STEPS.map((step, i) => {
             const done = isDelivered ? true : i <= currentIndex;
             const current = !isDelivered && i === currentIndex;
@@ -369,7 +376,7 @@ function OutsideAccraFulfillment({
                 })
               }
               loading={updating}
-              className="shrink-0"
+              className="w-full shrink-0 sm:w-auto"
             >
               {next.nextStatus === "delivered" ? (
                 <Check className="h-4 w-4" />
@@ -381,7 +388,7 @@ function OutsideAccraFulfillment({
           </ActionRow>
 
           {next.nextStatus === "in_transit" && (
-            <div className="space-y-2 max-w-sm pt-4 border-t border-zinc-200">
+            <div className="max-w-sm space-y-2 border-t border-zinc-200 pt-4 max-lg:max-w-none">
               <Label htmlFor="outside-accra-carrier">Carrier (optional)</Label>
               <Input
                 id="outside-accra-carrier"
@@ -461,14 +468,54 @@ function ReturnedBanner({ order }: { order: Order }) {
   );
 }
 
+function CompactProgress({
+  labels,
+  currentIndex,
+  isComplete,
+}: {
+  labels: string[];
+  currentIndex: number;
+  isComplete: boolean;
+}) {
+  const total = labels.length;
+  const step = isComplete
+    ? total
+    : Math.min(Math.max(currentIndex + 1, 1), total);
+  const currentLabel = isComplete
+    ? labels[total - 1]
+    : (labels[Math.max(currentIndex, 0)] ?? labels[0]);
+
+  return (
+    <div className="space-y-2 lg:hidden">
+      <div className="flex items-baseline justify-between gap-3">
+        <p className="text-sm font-medium text-zinc-900">{currentLabel}</p>
+        <p className="shrink-0 text-xs text-zinc-500">
+          {step} of {total}
+        </p>
+      </div>
+      <div className="h-1.5 overflow-hidden rounded-full bg-zinc-200">
+        <div
+          className="h-full rounded-full bg-zinc-900"
+          style={{ width: `${(step / total) * 100}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
 function Stepper({ order }: { order: Order }) {
   const isDelivered = order.status === "delivered";
   const currentIndex = fulfillmentStepIndex(order.status);
 
   return (
     <div className="space-y-3">
-      <div className="max-lg:-mx-1 max-lg:overflow-x-auto max-lg:px-1">
-        <div className="flex items-center justify-between gap-2 max-lg:min-w-[28rem]">
+      <CompactProgress
+        labels={FULFILLMENT_STEPS.map((step) => statusLabel(step))}
+        currentIndex={currentIndex}
+        isComplete={isDelivered}
+      />
+      <div className="hidden lg:block">
+        <div className="flex items-center justify-between gap-2">
           {FULFILLMENT_STEPS.map((step, i) => {
             const done = isDelivered ? true : i <= currentIndex;
             const current = !isDelivered && i === currentIndex;
@@ -598,7 +645,7 @@ function ContextualAction({
           <Button
             onClick={onMarkReady}
             loading={markingReady}
-            className="shrink-0"
+            className="w-full shrink-0 sm:w-auto"
           >
             <Package className="h-4 w-4" />
             Mark ready for pickup
@@ -616,7 +663,7 @@ function ContextualAction({
           <Button
             onClick={onConfirmReturn}
             loading={confirmingReturn}
-            className="shrink-0"
+            className="w-full shrink-0 sm:w-auto"
           >
             <RotateCcw className="h-4 w-4" />
             Confirm return verified
@@ -626,9 +673,9 @@ function ContextualAction({
 
       {showAssign && (
         <div
-          className={`space-y-2 max-w-sm ${
+          className={`max-w-sm space-y-2 max-lg:max-w-none ${
             showMarkReady || showConfirmReturn
-              ? "pt-4 border-t border-zinc-200"
+              ? "border-t border-zinc-200 pt-4"
               : ""
           }`}
         >
@@ -657,13 +704,17 @@ function ContextualAction({
                 disabled={!canEdit || assigning || riders.length === 0}
                 onValueChange={onAssign}
               >
-                <SelectTrigger>
+                <SelectTrigger className="max-lg:h-11">
                   <SelectValue placeholder="Select rider" />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">Unassigned</SelectItem>
                   {riders.map((r) => (
-                    <SelectItem key={r.id} value={r.id}>
+                    <SelectItem
+                      key={r.id}
+                      value={r.id}
+                      className="whitespace-normal py-2"
+                    >
                       {r.firstName} {r.lastName} — {riderWorkloadLabel(r)}
                     </SelectItem>
                   ))}

@@ -317,6 +317,23 @@ export function CollectionsSkeleton() {
   );
 }
 
+export function OrderCardListSkeleton({ rows = 6 }: { rows?: number }) {
+  return (
+    <div className="divide-y divide-zinc-100">
+      {Array.from({ length: rows }).map((_, i) => (
+        <div key={i} className="space-y-2 px-4 py-3.5">
+          <div className="flex justify-between gap-3">
+            <Skeleton className="h-4 w-28" />
+            <Skeleton className="h-4 w-16" />
+          </div>
+          <Skeleton className="h-3.5 w-36" />
+          <Skeleton className="h-5 w-40" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** Compact row skeletons for tables that keep their own header visible. */
 export function TableBodySkeleton({
   columns,

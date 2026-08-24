@@ -68,11 +68,47 @@ function toQueryString(query?: Record<string, QueryValue>): string {
   return qs ? `?${qs}` : "";
 }
 
+const LIST_KEYS = ["data", "items", "results", "orders", "rows"] as const;
+
+function hasListPayload(obj: Record<string, unknown>): boolean {
+  return LIST_KEYS.some((key) => Array.isArray(obj[key]));
+}
+
+/**
+ * `{ data: T[], meta }` / `{ data, total, page }` must not be treated as a
+ * success envelope — unwrapping would drop the pagination fields and the UI
+ * would think the current page is the full list.
+ */
+function isPaginatedShape(obj: Record<string, unknown>): boolean {
+  if (!hasListPayload(obj)) return false;
+  return (
+    "total" in obj ||
+    "count" in obj ||
+    "totalCount" in obj ||
+    "total_count" in obj ||
+    "page" in obj ||
+    "pageSize" in obj ||
+    "page_size" in obj ||
+    "perPage" in obj ||
+    "per_page" in obj ||
+    "limit" in obj ||
+    "totalPages" in obj ||
+    "total_pages" in obj ||
+    "pagination" in obj ||
+    "meta" in obj ||
+    "hasNext" in obj ||
+    "hasMore" in obj ||
+    "has_next" in obj ||
+    "has_more" in obj
+  );
+}
+
 function isEnvelope(payload: unknown): payload is Envelope {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
     return false;
   }
   const obj = payload as Envelope & Record<string, unknown>;
+  if (isPaginatedShape(obj)) return false;
   if ("success" in obj) return true;
   // Bare `{ data: T }` REST wrappers (no success/message) — but not if this
   // already looks like a domain entity (orders/products have their own fields).
@@ -217,91 +253,157 @@ export async function rest<T>(
   return request(path, options) as Promise<T>;
 }
 
+function asPositiveInt(value: unknown): number | undefined {
+  if (typeof value === "number" && Number.isFinite(value) && value >= 0) {
+    return Math.floor(value);
+  }
+  if (typeof value === "string" && value.trim() !== "") {
+    const n = Number(value);
+    if (Number.isFinite(n) && n >= 0) return Math.floor(n);
+  }
+  return undefined;
+}
+
+function asBool(value: unknown): boolean | undefined {
+  return typeof value === "boolean" ? value : undefined;
+}
+
+function pickInt(
+  obj: Record<string, unknown>,
+  ...keys: string[]
+): number | undefined {
+  for (const key of keys) {
+    const n = asPositiveInt(obj[key]);
+    if (n !== undefined) return n;
+  }
+  return undefined;
+}
+
+function extractList(payload: unknown): unknown[] {
+  if (Array.isArray(payload)) return payload;
+  if (!payload || typeof payload !== "object") return [];
+  const obj = payload as Record<string, unknown>;
+  for (const key of LIST_KEYS) {
+    if (Array.isArray(obj[key])) return obj[key] as unknown[];
+  }
+  for (const key of ["data", "result", "payload"] as const) {
+    const inner = obj[key];
+    if (inner && typeof inner === "object" && !Array.isArray(inner)) {
+      const nested = extractList(inner);
+      if (nested.length > 0 || hasListPayload(inner as Record<string, unknown>)) {
+        return nested;
+      }
+    }
+  }
+  return [];
+}
+
+function extractMeta(payload: unknown): Record<string, unknown> {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return {};
+  }
+  const obj = payload as Record<string, unknown>;
+  const nested =
+    obj.pagination &&
+    typeof obj.pagination === "object" &&
+    !Array.isArray(obj.pagination)
+      ? (obj.pagination as Record<string, unknown>)
+      : obj.meta && typeof obj.meta === "object" && !Array.isArray(obj.meta)
+        ? (obj.meta as Record<string, unknown>)
+        : {};
+  return { ...nested, ...obj };
+}
+
+/**
+ * Backend list endpoints use `limit` (storefront catalog does the same).
+ * Keep `pageSize` for callers that already send it.
+ */
+function withListQuery(
+  query?: Record<string, QueryValue>,
+): Record<string, QueryValue> | undefined {
+  if (!query) return query;
+  const next = { ...query };
+  if (next.pageSize !== undefined && next.limit === undefined) {
+    next.limit = next.pageSize;
+  }
+  return next;
+}
+
 /**
  * Normalizes a list response into this app's flat `Paginated<T>` shape.
- * After envelope unwrap, backends may return either a bare array or
- * `{ data, total, page, pageSize, totalPages }`.
+ * Handles `{ data, meta: { page, limit, total, totalPages } }`, a flat
+ * `{ data, total, page, pageSize }`, or a truncated bare array.
  */
+function toPaginated<T>(
+  payload: unknown,
+  query?: Record<string, QueryValue>,
+): Paginated<T> {
+  const items = extractList(payload) as T[];
+  const meta = extractMeta(payload);
+  const requestedPage = asPositiveInt(query?.page) ?? 1;
+  const requestedPageSize =
+    asPositiveInt(query?.pageSize) ?? asPositiveInt(query?.limit);
+
+  const page = pickInt(meta, "page") ?? requestedPage;
+  const pageSize =
+    pickInt(meta, "pageSize", "page_size", "perPage", "per_page", "limit") ??
+    requestedPageSize ??
+    (items.length || 1);
+
+  const explicitTotal = pickInt(
+    meta,
+    "total",
+    "count",
+    "totalCount",
+    "total_count",
+  );
+  const explicitTotalPages = pickInt(meta, "totalPages", "total_pages");
+  const hasNext =
+    asBool(meta.hasNext) ??
+    asBool(meta.hasMore) ??
+    asBool(meta.has_next) ??
+    asBool(meta.has_more);
+
+  const fullPage = pageSize > 0 && items.length >= pageSize;
+  const total =
+    explicitTotal ??
+    (page - 1) * pageSize + items.length;
+
+  let totalPages: number;
+  if (explicitTotalPages !== undefined) {
+    totalPages = Math.max(1, explicitTotalPages);
+  } else if (hasNext === true) {
+    totalPages = page + 1;
+  } else if (hasNext === false) {
+    totalPages = Math.max(1, page);
+  } else if (explicitTotal !== undefined) {
+    totalPages = Math.max(1, Math.ceil(explicitTotal / (pageSize || 1)));
+  } else if (fullPage) {
+    // API returned a full page with no total — allow paging forward.
+    totalPages = page + 1;
+  } else {
+    totalPages = Math.max(1, page);
+  }
+
+  return { data: items, total, page, pageSize, totalPages };
+}
+
 export async function executePaginated<T>(
   usecase: string,
   options?: RequestOptions,
 ): Promise<Paginated<T>> {
-  const payload = await execute<unknown>(usecase, options);
-
-  if (Array.isArray(payload)) {
-    return {
-      data: payload as T[],
-      total: payload.length,
-      page: 1,
-      pageSize: payload.length,
-      totalPages: 1,
-    };
-  }
-
-  const obj = (payload ?? {}) as {
-    data?: T[];
-    total?: number;
-    page?: number;
-    pageSize?: number;
-    totalPages?: number;
-  };
-  const items = obj.data ?? [];
-  const page = obj.page ?? (options?.query?.page as number | undefined) ?? 1;
-  const pageSize =
-    obj.pageSize ??
-    (options?.query?.pageSize as number | undefined) ??
-    items.length;
-  const total = obj.total ?? items.length;
-
-  return {
-    data: items,
-    total,
-    page,
-    pageSize,
-    totalPages:
-      obj.totalPages ?? Math.max(1, Math.ceil(total / (pageSize || 1))),
-  };
+  const query = withListQuery(options?.query);
+  const payload = await execute<unknown>(usecase, { ...options, query });
+  return toPaginated<T>(payload, query);
 }
 
 export async function restPaginated<T>(
   path: string,
   options?: RequestOptions,
 ): Promise<Paginated<T>> {
-  const payload = await rest<unknown>(path, options);
-
-  if (Array.isArray(payload)) {
-    return {
-      data: payload as T[],
-      total: payload.length,
-      page: 1,
-      pageSize: payload.length,
-      totalPages: 1,
-    };
-  }
-
-  const obj = (payload ?? {}) as {
-    data?: T[];
-    total?: number;
-    page?: number;
-    pageSize?: number;
-    totalPages?: number;
-  };
-  const items = obj.data ?? [];
-  const page = obj.page ?? (options?.query?.page as number | undefined) ?? 1;
-  const pageSize =
-    obj.pageSize ??
-    (options?.query?.pageSize as number | undefined) ??
-    items.length;
-  const total = obj.total ?? items.length;
-
-  return {
-    data: items,
-    total,
-    page,
-    pageSize,
-    totalPages:
-      obj.totalPages ?? Math.max(1, Math.ceil(total / (pageSize || 1))),
-  };
+  const query = withListQuery(options?.query);
+  const payload = await rest<unknown>(path, { ...options, query });
+  return toPaginated<T>(payload, query);
 }
 
 /**

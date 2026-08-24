@@ -37,12 +37,17 @@ export function ConfirmDialog({
           <DialogTitle>{title}</DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}
         </DialogHeader>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
+        <DialogFooter className="gap-2">
+          <Button
+            variant="outline"
+            onClick={() => onOpenChange(false)}
+            className="w-full sm:w-auto"
+          >
             {cancelText}
           </Button>
           <Button
             variant={destructive ? "destructive" : "default"}
+            className="w-full sm:w-auto"
             onClick={async () => {
               await onConfirm();
               onOpenChange(false);

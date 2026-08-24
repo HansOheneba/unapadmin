@@ -39,16 +39,19 @@ export function ListPagination({
   pageSize = PAGE_SIZE,
   onPageChange,
 }: ListPaginationProps) {
-  if (total <= pageSize) return null;
+  if (totalPages <= 1 && page <= 1) return null;
 
   const start = (page - 1) * pageSize + 1;
   const end = Math.min(page * pageSize, total);
-  const pages = pageRange(page, totalPages);
+  const pages = pageRange(page, Math.max(totalPages, page));
+  const knownTotal = page >= totalPages || end < total;
 
   return (
     <div className="flex flex-col gap-3 border-t border-zinc-100 px-4 py-3">
       <p className="text-center text-sm text-zinc-500 sm:text-left">
-        Showing {start}–{end} of {total}
+        {knownTotal
+          ? `Showing ${start}-${end} of ${total}`
+          : `Showing ${start}-${end}`}
       </p>
       <div className="overflow-x-auto">
         <Pagination>
