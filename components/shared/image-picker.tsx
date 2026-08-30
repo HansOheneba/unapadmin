@@ -248,7 +248,13 @@ export function ImagePicker({
             </div>
             {url && (
               <div className="relative aspect-video bg-zinc-100 rounded overflow-hidden">
-                <Image src={url} alt="" fill className="object-contain" />
+                <Image
+                  src={url}
+                  alt=""
+                  fill
+                  sizes="(max-width: 640px) 100vw, 512px"
+                  className="object-contain"
+                />
               </div>
             )}
             <DialogFooter>

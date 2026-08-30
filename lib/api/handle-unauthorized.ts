@@ -1,4 +1,4 @@
-import { useAuthStore } from "@/lib/auth-store";
+import { clearPersistedAuth } from "@/lib/auth-store";
 
 let redirecting = false;
 
@@ -12,7 +12,7 @@ export function handleUnauthorized(): void {
   if (window.location.pathname.startsWith("/login")) return;
 
   redirecting = true;
-  useAuthStore.getState().logout();
+  clearPersistedAuth();
   void fetch("/api/auth/logout", {
     method: "POST",
     credentials: "same-origin",

@@ -21,13 +21,13 @@ const nextConfig: NextConfig = {
   // Admin surfaces product/media URLs from the API, uploads, and CDNs —
   // hostnames aren't known at build time, so allow any http(s) remote.
   //
-  // unoptimized: true — skip Vercel Image Optimization entirely.
-  // This is an internal admin tool (thumbnails, pickers, logos). Routing
-  // every unique remote URL through /_next/image burns Image Cache Writes
-  // on the Hobby plan. Storefront (unapologetic) should keep optimization;
-  // admin should not.
+  // Resizing is delegated to Cloudinary via a custom loader instead of
+  // /_next/image, so no request burns Vercel Image Cache Writes on the Hobby
+  // plan. Leaving images unoptimized is not an option: the catalog originals
+  // are ~7900x10500 and decode to ~300MB each, which crashes mobile Safari.
   images: {
-    unoptimized: true,
+    loader: "custom",
+    loaderFile: "./lib/image-loader.ts",
     remotePatterns: [
       { protocol: "https", hostname: "**" },
       { protocol: "http", hostname: "**" },

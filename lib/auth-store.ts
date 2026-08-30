@@ -79,3 +79,14 @@ export const useAuthStore = create<AuthState>()(
     },
   ),
 );
+
+/**
+ * `/login` forwards to `/admin` whenever a stored profile exists, and `/admin`
+ * hard-redirects back here when the session is rejected. That pair only stops
+ * looping because the stored profile is gone, so an auth failure removes it
+ * outright rather than relying on the persist write that trails `logout()`.
+ */
+export function clearPersistedAuth(): void {
+  useAuthStore.getState().logout();
+  useAuthStore.persist.clearStorage();
+}

@@ -31,11 +31,19 @@ import { Switch } from "@/components/ui/switch";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { ListPagination } from "@/components/shared/list-pagination";
 import { PAGE_SIZE } from "@/lib/constants/pagination";
-import { Badge } from "@/components/ui/badge";
 import { formatMoney } from "@/lib/format";
-import { fmtAvailableDate, isPreorderExpired } from "@/lib/catalog/preorder";
-import { cn } from "@/lib/utils";
-import { TableBodySkeleton } from "@/components/shared/page-skeletons";
+import {
+  PreorderBadge,
+  ProductListCard,
+  StockDot,
+  preorderNote,
+  type ProductRowActions,
+} from "@/components/products/product-list-card";
+import {
+  ProductCardListSkeleton,
+  TableBodySkeleton,
+} from "@/components/shared/page-skeletons";
+import type { Product } from "@/types";
 
 export default function ProductsPage() {
   const { can } = useAuth();
@@ -73,6 +81,42 @@ export default function ProductsPage() {
   const total = data?.total ?? 0;
   const totalPages = data?.totalPages ?? 1;
   const lowStockThreshold = settings?.lowStockThreshold ?? 5;
+
+  const collectionName = (product: Product) =>
+    collections.find((c) => c.id === product.collectionId)?.subtitle ??
+    product.collectionId;
+
+  const rowActions: ProductRowActions = {
+    canEdit: can("edit"),
+    canCreate: can("create"),
+    canDelete: can("delete"),
+    isTogglePending: toggleVisibility.isPending,
+    isDuplicatePending: duplicate.isPending,
+    onToggleVisibility: async (product) => {
+      if (!can("edit")) return;
+      try {
+        await toggleVisibility.mutateAsync(product.id);
+        toast.success(
+          `${product.name} ${product.isActive ? "hidden" : "now active"}`,
+        );
+      } catch (e) {
+        toast.error(
+          e instanceof Error ? e.message : "Failed to update visibility.",
+        );
+      }
+    },
+    onDuplicate: async (product) => {
+      try {
+        await duplicate.mutateAsync(product.id);
+        toast.success("Product duplicated.");
+      } catch (e) {
+        toast.error(
+          e instanceof Error ? e.message : "Failed to duplicate product.",
+        );
+      }
+    },
+    onDelete: (product) => setToDelete(product.id),
+  };
 
   return (
     <div className="space-y-6">
@@ -143,7 +187,7 @@ export default function ProductsPage() {
         </CardContent>
       </Card>
 
-      <Card>
+      <Card className="max-lg:hidden">
         <CardContent className="p-0">
           <Table>
             <TableHeader>
@@ -171,16 +215,7 @@ export default function ProductsPage() {
                 </TableRow>
               ) : (
                 products.map((p) => {
-                  const collectionName =
-                    collections.find((c) => c.id === p.collectionId)
-                      ?.subtitle ?? p.collectionId;
-                  const stockPip =
-                    p.totalStock === 0
-                      ? "red"
-                      : p.totalStock <= lowStockThreshold
-                        ? "amber"
-                        : "green";
-                  const preorderExpired = isPreorderExpired(p);
+                  const note = preorderNote(p);
                   return (
                     <TableRow key={p.id}>
                       <TableCell>
@@ -204,46 +239,26 @@ export default function ProductsPage() {
                               <span className="text-sm font-medium text-zinc-900 line-clamp-1">
                                 {p.name}
                               </span>
-                              {p.isPreorder && (
-                                <Badge
-                                  variant="outline"
-                                  className={cn(
-                                    "shrink-0",
-                                    preorderExpired &&
-                                      "border-amber-300 bg-amber-50 text-amber-700",
-                                  )}
-                                >
-                                  {preorderExpired
-                                    ? "Pre-order ended"
-                                    : "Pre-order"}
-                                </Badge>
-                              )}
+                              <PreorderBadge product={p} />
                             </div>
                             <div className="text-xs text-zinc-500">
                               {p.slug}
-                              {p.isPreorder && p.availableDate
-                                ? ` · ${preorderExpired ? "Was ready" : "Ready"} ${fmtAvailableDate(p.availableDate)}`
-                                : null}
+                              {note ? ` · ${note}` : null}
                             </div>
                           </div>
                         </Link>
                       </TableCell>
                       <TableCell className="text-sm text-zinc-700">
-                        {collectionName}
+                        {collectionName(p)}
                       </TableCell>
                       <TableCell className="text-sm">
                         {formatMoney(p.price)}
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center gap-2">
-                          <span
-                            className={`inline-block h-2 w-2 rounded-full ${
-                              stockPip === "red"
-                                ? "bg-rose-500"
-                                : stockPip === "amber"
-                                  ? "bg-amber-500"
-                                  : "bg-emerald-500"
-                            }`}
+                          <StockDot
+                            totalStock={p.totalStock}
+                            lowStockThreshold={lowStockThreshold}
                           />
                           <span className="text-sm">{p.totalStock}</span>
                         </div>
@@ -255,21 +270,10 @@ export default function ProductsPage() {
                         <Switch
                           checked={p.isActive}
                           disabled={!can("edit") || toggleVisibility.isPending}
-                          onCheckedChange={async () => {
-                            if (!can("edit")) return;
-                            try {
-                              await toggleVisibility.mutateAsync(p.id);
-                              toast.success(
-                                `${p.name} ${p.isActive ? "hidden" : "now active"}`,
-                              );
-                            } catch (e) {
-                              toast.error(
-                                e instanceof Error
-                                  ? e.message
-                                  : "Failed to update visibility.",
-                              );
-                            }
-                          }}
+                          onCheckedChange={() =>
+                            rowActions.onToggleVisibility(p)
+                          }
+                          aria-label={`${p.name} visible on storefront`}
                         />
                       </TableCell>
                       <TableCell className="text-right">
@@ -283,18 +287,7 @@ export default function ProductsPage() {
                             variant="ghost"
                             size="sm"
                             disabled={duplicate.isPending}
-                            onClick={async () => {
-                              try {
-                                await duplicate.mutateAsync(p.id);
-                                toast.success("Product duplicated.");
-                              } catch (e) {
-                                toast.error(
-                                  e instanceof Error
-                                    ? e.message
-                                    : "Failed to duplicate product.",
-                                );
-                              }
-                            }}
+                            onClick={() => rowActions.onDuplicate(p)}
                           >
                             Duplicate
                           </Button>
@@ -321,6 +314,37 @@ export default function ProductsPage() {
               )}
             </TableBody>
           </Table>
+          <ListPagination
+            page={page}
+            totalPages={totalPages}
+            total={total}
+            onPageChange={setPage}
+          />
+        </CardContent>
+      </Card>
+
+      <Card className="lg:hidden">
+        <CardContent className="p-0">
+          {isLoading ? (
+            <ProductCardListSkeleton />
+          ) : products.length === 0 ? (
+            <p className="px-4 py-12 text-center text-sm text-zinc-500">
+              No products match.
+            </p>
+          ) : (
+            <ul className="divide-y divide-zinc-100">
+              {products.map((p) => (
+                <li key={p.id}>
+                  <ProductListCard
+                    product={p}
+                    collectionName={collectionName(p)}
+                    lowStockThreshold={lowStockThreshold}
+                    {...rowActions}
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
           <ListPagination
             page={page}
             totalPages={totalPages}
