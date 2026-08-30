@@ -35,12 +35,12 @@ import {
   getSizeGuide,
   sizeGuideSizeLabels,
 } from "@/lib/catalog/size-guides";
-import { fmtDate } from "@/lib/format";
+import {
+  fmtAvailableDate,
+  isPreorderExpired,
+  todayCalendarDay,
+} from "@/lib/catalog/preorder";
 import type { ColorVariant, Product, SizeStock } from "@/types";
-
-function fmtAvailableDate(isoDate: string): string {
-  return fmtDate(isoDate.includes("T") ? isoDate : `${isoDate}T12:00:00`);
-}
 
 function withProductDefaults(product: Product): Product {
   return {
@@ -129,6 +129,7 @@ export function ProductForm({ initial }: { initial?: Product }) {
   const slugConflict =
     draft.slug !== "" &&
     products.some((p) => p.slug === draft.slug && p.id !== draft.id);
+  const preorderExpired = isPreorderExpired(draft);
 
   const collectionKey = (collectionId: string) => {
     const collection = collections.find((c) => c.id === collectionId);
@@ -232,6 +233,10 @@ export function ProductForm({ initial }: { initial?: Product }) {
     }
     if (draft.isPreorder && !draft.availableDate) {
       toast.error("Set an available date for pre-order products.");
+      return null;
+    }
+    if (isPreorderExpired(draft)) {
+      toast.error("Pre-order date has passed. Pick a new date or clear pre-order.");
       return null;
     }
     const variants = normalizeVariants(draft.variants);
@@ -595,14 +600,38 @@ export function ProductForm({ initial }: { initial?: Product }) {
                   <Input
                     id="availableDate"
                     type="date"
+                    min={todayCalendarDay()}
                     value={draft.availableDate ?? ""}
                     onChange={(e) =>
                       update("availableDate", e.target.value || null)
                     }
                   />
-                  <p className="text-xs text-zinc-500">
-                    Expected ready or ship date for this product.
-                  </p>
+                  {preorderExpired ? (
+                    <div className="space-y-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2">
+                      <p className="text-xs text-amber-700">
+                        This date has passed. The storefront keeps selling this
+                        product as pre-order until you pick a new date or turn
+                        pre-order off.
+                      </p>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          setDraft((d) => ({
+                            ...d,
+                            isPreorder: false,
+                            availableDate: null,
+                          }))
+                        }
+                      >
+                        Clear pre-order
+                      </Button>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-zinc-500">
+                      Expected ready or ship date for this product.
+                    </p>
+                  )}
                 </div>
               )}
             </CardContent>

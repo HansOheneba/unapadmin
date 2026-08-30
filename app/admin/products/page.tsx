@@ -32,7 +32,9 @@ import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { ListPagination } from "@/components/shared/list-pagination";
 import { PAGE_SIZE } from "@/lib/constants/pagination";
 import { Badge } from "@/components/ui/badge";
-import { formatMoney, fmtDate } from "@/lib/format";
+import { formatMoney } from "@/lib/format";
+import { fmtAvailableDate, isPreorderExpired } from "@/lib/catalog/preorder";
+import { cn } from "@/lib/utils";
 import { TableBodySkeleton } from "@/components/shared/page-skeletons";
 
 export default function ProductsPage() {
@@ -178,6 +180,7 @@ export default function ProductsPage() {
                       : p.totalStock <= lowStockThreshold
                         ? "amber"
                         : "green";
+                  const preorderExpired = isPreorderExpired(p);
                   return (
                     <TableRow key={p.id}>
                       <TableCell>
@@ -202,19 +205,24 @@ export default function ProductsPage() {
                                 {p.name}
                               </span>
                               {p.isPreorder && (
-                                <Badge variant="outline" className="shrink-0">
-                                  Pre-order
+                                <Badge
+                                  variant="outline"
+                                  className={cn(
+                                    "shrink-0",
+                                    preorderExpired &&
+                                      "border-amber-300 bg-amber-50 text-amber-700",
+                                  )}
+                                >
+                                  {preorderExpired
+                                    ? "Pre-order ended"
+                                    : "Pre-order"}
                                 </Badge>
                               )}
                             </div>
                             <div className="text-xs text-zinc-500">
                               {p.slug}
                               {p.isPreorder && p.availableDate
-                                ? ` · Ready ${fmtDate(
-                                    p.availableDate.includes("T")
-                                      ? p.availableDate
-                                      : `${p.availableDate}T12:00:00`,
-                                  )}`
+                                ? ` · ${preorderExpired ? "Was ready" : "Ready"} ${fmtAvailableDate(p.availableDate)}`
                                 : null}
                             </div>
                           </div>
