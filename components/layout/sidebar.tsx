@@ -16,6 +16,7 @@ import {
   Settings,
   Eye,
   Bike,
+  Truck,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/hooks/useAuth";
@@ -52,6 +53,7 @@ const navGroups: { label: string; items: NavItem[] }[] = [
       },
       { label: "Collections", href: "/admin/collections", icon: Layers },
       { label: "Riders", href: "/admin/riders", icon: Bike },
+      { label: "Delivery fees", href: "/admin/delivery-fees", icon: Truck },
     ],
   },
   {
